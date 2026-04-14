@@ -1,0 +1,472 @@
+openapi: 3.1.0
+info:
+  title: ClickGuard Ad-Fraud & Invalid Click Detection API
+  version: 1.0.0
+  description: >
+    Production-grade high-volume event ingestion, fraud scoring, feedback loop,
+    and campaign quality analytics API for ad-tech ecosystems.
+  contact:
+    name: ClickGuard Engineering
+    url: https://github.com/clickguard/clickguard
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8080
+    description: Local Development Server
+
+paths:
+  /v1/events:
+    post:
+      summary: Ingest ad impressions or click events
+      description: >
+        Accepts a single event or a batch of impression and click events.
+        Validates structure, enforces deduplication via Redis idempotency keys,
+        and enqueues accepted events to the stream buffer with backpressure protection.
+      operationId: ingestEvents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/IngestEvent'
+                - $ref: '#/components/schemas/BatchIngestRequest'
+      responses:
+        '200':
+          description: Events successfully accepted or deduplicated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestResponse'
+        '400':
+          description: Invalid request payload or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limited or queue backpressure triggered
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds to wait before retrying
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Ingestion buffer exhausted or database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/campaigns/{id}/quality:
+    get:
+      summary: Get campaign traffic quality and fraud breakdown
+      description: >
+        Queries ClickHouse materialized views to retrieve valid vs invalid
+        traffic metrics, fraud rates, and detailed breakdown by rule and placement.
+      operationId: getCampaignQuality
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique campaign identifier
+          schema:
+            type: string
+            example: "camp-90210"
+        - name: from
+          in: query
+          required: false
+          description: Start timestamp (RFC3339). Defaults to last 24 hours.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: End timestamp (RFC3339). Defaults to now.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Campaign quality report successfully retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignQualityResponse'
+        '404':
+          description: Campaign not found or no traffic in window
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/clicks/{id}/review:
+    post:
+      summary: Submit human analyst review for a scored click
+      description: >
+        Allows fraud analysts to submit verified ground-truth labels for a flagged or
+        disputed click. These labels are logged and ingested into the model retraining queue.
+      operationId: reviewClick
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Click identifier to review
+          schema:
+            type: string
+            example: "clk_991823719"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClickReviewRequest'
+      responses:
+        '200':
+          description: Analyst review successfully recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClickReviewResponse'
+        '400':
+          description: Invalid review payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/models:
+    get:
+      summary: Get active ML model version and metadata
+      description: >
+        Returns active fraud detection model version, algorithm, training timestamp,
+        baseline validation metrics, and feature drift baseline statistics.
+      operationId: getActiveModel
+      responses:
+        '200':
+          description: Model information retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelMetadataResponse'
+
+  /healthz:
+    get:
+      summary: Service liveness probe
+      operationId: getLiveness
+      responses:
+        '200':
+          description: Service process is live
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ok"
+
+  /readyz:
+    get:
+      summary: Service readiness probe
+      description: Verifies connectivity to Redis and ClickHouse
+      operationId: getReadiness
+      responses:
+        '200':
+          description: All backend dependencies healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ready"
+                  redis:
+                    type: string
+                    example: "connected"
+                  clickhouse:
+                    type: string
+                    example: "connected"
+        '503':
+          description: One or more dependencies unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      operationId: getMetrics
+      responses:
+        '200':
+          description: Prometheus metrics in text exposition format
+          content:
+            text/plain:
+              schema:
+                type: string
+
+components:
+  schemas:
+    EventType:
+      type: string
+      enum: [impression, click]
+
+    IngestEvent:
+      type: object
+      required:
+        - event_id
+        - event_type
+        - campaign_id
+        - placement_id
+        - device_id
+        - ip
+        - user_agent
+        - timestamp
+      properties:
+        event_id:
+          type: string
+          description: Unique event ID or idempotency key
+          example: "evt_18492048204"
+        event_type:
+          $ref: '#/components/schemas/EventType'
+        campaign_id:
+          type: string
+          example: "camp-90210"
+        placement_id:
+          type: string
+          example: "plc_banner_top"
+        publisher_id:
+          type: string
+          example: "pub_media_group_1"
+        device_id:
+          type: string
+          example: "dev_fa29048a1c"
+        ip:
+          type: string
+          format: ipv4
+          example: "198.51.100.42"
+        user_agent:
+          type: string
+          example: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+        impression_id:
+          type: string
+          description: Required when event_type is 'click'. Links click to prior impression.
+          example: "imp_49204821"
+        click_cost:
+          type: number
+          format: float
+          description: Bid price or cost of click in USD
+          example: 0.75
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-10-03T14:32:00Z"
+
+    BatchIngestRequest:
+      type: object
+      required:
+        - events
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/IngestEvent'
+          minItems: 1
+          maxItems: 1000
+
+    IngestResponse:
+      type: object
+      required:
+        - status
+        - accepted
+        - duplicates
+      properties:
+        status:
+          type: string
+          example: "accepted"
+        accepted:
+          type: integer
+          example: 10
+        duplicates:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: "Events enqueued successfully"
+
+    CampaignQualityResponse:
+      type: object
+      required:
+        - campaign_id
+        - total_impressions
+        - total_clicks
+        - valid_clicks
+        - invalid_clicks
+        - fraud_rate_pct
+        - reasons_breakdown
+        - placements
+      properties:
+        campaign_id:
+          type: string
+          example: "camp-90210"
+        time_range:
+          type: object
+          properties:
+            from:
+              type: string
+              format: date-time
+            to:
+              type: string
+              format: date-time
+        total_impressions:
+          type: integer
+          example: 1250000
+        total_clicks:
+          type: integer
+          example: 37500
+        valid_clicks:
+          type: integer
+          example: 34125
+        invalid_clicks:
+          type: integer
+          example: 3375
+        fraud_rate_pct:
+          type: number
+          format: float
+          example: 9.0
+        reasons_breakdown:
+          type: object
+          additionalProperties:
+            type: integer
+          example:
+            click_injection: 1420
+            device_velocity: 890
+            datacenter_ip: 540
+            ml_anomaly: 525
+        placements:
+          type: array
+          items:
+            type: object
+            properties:
+              placement_id:
+                type: string
+                example: "plc_banner_top"
+              total_clicks:
+                type: integer
+                example: 12000
+              invalid_clicks:
+                type: integer
+                example: 1100
+              fraud_rate_pct:
+                type: number
+                format: float
+                example: 9.16
+
+    ClickReviewRequest:
+      type: object
+      required:
+        - verdict
+        - reviewer
+      properties:
+        verdict:
+          type: string
+          enum: [valid, fraud]
+          example: "fraud"
+        fraud_reason:
+          type: string
+          example: "confirmed_botnet_click"
+        reviewer:
+          type: string
+          example: "security_analyst_01"
+        notes:
+          type: string
+          example: "Manual investigation confirmed repeated automated click pattern"
+
+    ClickReviewResponse:
+      type: object
+      required:
+        - status
+        - click_id
+        - verdict
+        - recorded_at
+      properties:
+        status:
+          type: string
+          example: "recorded"
+        click_id:
+          type: string
+          example: "clk_991823719"
+        verdict:
+          type: string
+          example: "fraud"
+        recorded_at:
+          type: string
+          format: date-time
+
+    ModelMetadataResponse:
+      type: object
+      required:
+        - active_model_version
+        - algorithm
+        - trained_at
+        - baseline_metrics
+      properties:
+        active_model_version:
+          type: string
+          example: "clickguard-isoforest-v1.2.0"
+        algorithm:
+          type: string
+          example: "IsolationForest + LogisticCalibrator"
+        trained_at:
+          type: string
+          format: date-time
+          example: "2026-10-02T18:00:00Z"
+        features:
+          type: array
+          items:
+            type: string
+          example:
+            - click_to_impression_ms
+            - ip_velocity_10s
+            - device_velocity_10s
+            - is_datacenter_ip
+            - is_bot_ua
+        baseline_metrics:
+          type: object
+          properties:
+            precision:
+              type: number
+              example: 0.942
+            recall:
+              type: number
+              example: 0.918
+            f1_score:
+              type: number
+              example: 0.930
+            roc_auc:
+              type: number
+              example: 0.965
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          example: "bad_request"
+        message:
+          type: string
+          example: "Missing required field: campaign_id"
+        details:
+          type: string
