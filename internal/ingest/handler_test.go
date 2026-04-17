@@ -1,0 +1,147 @@
+package ingest_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/clickguard/clickguard/internal/domain"
+	"github.com/clickguard/clickguard/internal/ingest"
+	"github.com/go-chi/chi/v5"
+)
+
+func TestIngestHandler_Healthz(t *testing.T) {
+	h := ingest.NewIngestHandler(nil, "test_stream", nil, nil, nil, nil)
+	r := chi.NewRouter()
+	h.RegisterRoutes(r)
+
+	req := httptest.NewRequest("GET", "/healthz", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+
+	var res map[string]string
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
+	if res["status"] != "ok" {
+		t.Errorf("expected status ok, got %v", res["status"])
+	}
+}
+
+func TestIngestHandler_Events_Deduplication(t *testing.T) {
+	dedupe := ingest.NewMemoryDeduplicator(1 * time.Hour)
+	h := ingest.NewIngestHandler(nil, "test_stream", dedupe, nil, nil, nil)
+	r := chi.NewRouter()
+	h.RegisterRoutes(r)
+
+	event := domain.Event{
+		EventID:     "evt_dup_1",
+		EventType:   domain.EventTypeImpression,
+		CampaignID:  "camp_test",
+		PlacementID: "plc_test",
+		DeviceID:    "dev_123",
+		IP:          "192.168.1.100",
+		UserAgent:   "Mozilla/5.0",
+		Timestamp:   time.Now(),
+	}
+
+	body, _ := json.Marshal(event)
+
+	// First submission: accepted
+	req1 := httptest.NewRequest("POST", "/v1/events", bytes.NewReader(body))
+	w1 := httptest.NewRecorder()
+	r.ServeHTTP(w1, req1)
+
+	if w1.Code != http.StatusOK {
+		t.Fatalf("expected first request 200, got %d: %s", w1.Code, w1.Body.String())
+	}
+
+	var res1 map[string]interface{}
+	_ = json.Unmarshal(w1.Body.Bytes(), &res1)
+	if res1["accepted"].(float64) != 1 || res1["duplicates"].(float64) != 0 {
+		t.Errorf("expected 1 accepted, 0 duplicate, got %+v", res1)
+	}
+
+	// Second submission with same EventID: duplicate dropped
+	req2 := httptest.NewRequest("POST", "/v1/events", bytes.NewReader(body))
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+
+	if w2.Code != http.StatusOK {
+		t.Fatalf("expected duplicate request 200, got %d", w2.Code)
+	}
+
+	var res2 map[string]interface{}
+	_ = json.Unmarshal(w2.Body.Bytes(), &res2)
+	if res2["accepted"].(float64) != 0 || res2["duplicates"].(float64) != 1 {
+		t.Errorf("expected 0 accepted, 1 duplicate, got %+v", res2)
+	}
+}
+
+func TestIngestHandler_BatchEvents(t *testing.T) {
+	dedupe := ingest.NewMemoryDeduplicator(1 * time.Hour)
+	h := ingest.NewIngestHandler(nil, "test_stream", dedupe, nil, nil, nil)
+	r := chi.NewRouter()
+	h.RegisterRoutes(r)
+
+	batch := map[string]interface{}{
+		"events": []domain.Event{
+			{
+				EventID:     "evt_batch_1",
+				EventType:   domain.EventTypeImpression,
+				CampaignID:  "camp_test",
+				PlacementID: "plc_test",
+				DeviceID:    "dev_1",
+				IP:          "192.168.1.1",
+				UserAgent:   "Mozilla/5.0",
+				Timestamp:   time.Now(),
+			},
+			{
+				EventID:     "evt_batch_2",
+				EventType:   domain.EventTypeImpression,
+				CampaignID:  "camp_test",
+				PlacementID: "plc_test",
+				DeviceID:    "dev_2",
+				IP:          "192.168.1.2",
+				UserAgent:   "Mozilla/5.0",
+				Timestamp:   time.Now(),
+			},
+		},
+	}
+
+	body, _ := json.Marshal(batch)
+	req := httptest.NewRequest("POST", "/v1/events", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var res map[string]interface{}
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
+	if res["accepted"].(float64) != 2 {
+		t.Errorf("expected 2 accepted, got %v", res["accepted"])
+	}
+}
+
+func TestIngestHandler_Readyz(t *testing.T) {
+	chPingSuccess := func(ctx context.Context) error { return nil }
+	h := ingest.NewIngestHandler(nil, "test_stream", nil, nil, nil, chPingSuccess)
+	r := chi.NewRouter()
+	h.RegisterRoutes(r)
+
+	req := httptest.NewRequest("GET", "/readyz", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+}
