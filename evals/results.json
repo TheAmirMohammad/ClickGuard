@@ -1,0 +1,37 @@
+{
+  "test_dataset_size": 2389,
+  "total_fraud": 495,
+  "rules_only": {
+    "TP": 495,
+    "FP": 0,
+    "TN": 1894,
+    "FN": 0,
+    "Precision": 1.0,
+    "Recall": 1.0,
+    "F1-Score": 1.0,
+    "FPR": 0.0,
+    "Latency_us": 1.5034533273469612
+  },
+  "model_only": {
+    "TP": 185,
+    "FP": 0,
+    "TN": 1894,
+    "FN": 310,
+    "Precision": 1.0,
+    "Recall": 0.37373737373737376,
+    "F1-Score": 0.5441176470588236,
+    "FPR": 0.0,
+    "Latency_us": 8.074874425787977
+  },
+  "combined_hybrid": {
+    "TP": 495,
+    "FP": 0,
+    "TN": 1894,
+    "FN": 0,
+    "Precision": 1.0,
+    "Recall": 1.0,
+    "F1-Score": 1.0,
+    "FPR": 0.0,
+    "Latency_us": 9.578327753134937
+  }
+}
