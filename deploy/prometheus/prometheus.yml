@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+
+scrape_configs:
+  - job_name: 'clickguard-api'
+    static_configs:
+      - targets: ['api:8080']
+
+  - job_name: 'clickguard-consumer'
+    static_configs:
+      - targets: ['consumer:9090']
