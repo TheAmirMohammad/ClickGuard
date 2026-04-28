@@ -211,12 +211,14 @@ To evaluate detection efficacy, we generated a labeled test dataset of **60,000 
 
 ---
 
-## 9. Post Ideas & Ad-Tech Lessons
+## 9. Technical Deep Dives & Ad-Tech Engineering Essays
 
-- **What Counts as an Impression and Why It's Harder Than It Sounds:** The technical distinction between ad requests, rendered impressions, viewable impressions (MRC standard: 50% pixels in view for >= 1 sec), and how fraudulent apps exploit background rendering.
-- **Why Scoring Must Never Block Ingestion:** Architectural trade-offs between synchronous inline fraud blocking versus asynchronous stream scoring with post-attribution credit clawbacks.
-- **ClickHouse Batching Lessons:** How part churn happens, why buffer tables aren't always the answer, and how to write resilient dual-trigger batch flushes in Go.
-- **Building a Fraud Generator Before the Detector:** Why developing synthetic adversarial simulators first is essential for establishing verifiable ground-truth baselines before writing detection rules.
+Detailed technical architecture essays examining the engineering decisions, protocols, and failure modes of high-volume ad-tech pipelines:
+
+1. **[What Counts as an Impression and Why It's Harder Than It Sounds](docs/posts/01-what-counts-as-an-impression.md):** The technical distinction between ad requests, rendered impressions, viewable impressions (MRC standard: 50% pixels in view for >= 1 sec), same-origin iframe sandbox constraints, IntersectionObserver measurement, and how fraudulent apps exploit background rendering.
+2. **[Why Scoring Must Never Block Ingestion](docs/posts/02-why-scoring-must-never-block-ingestion.md):** Mathematical analysis of tail latency amplification, RTB exchange timeout budgets, cascading microservice connection exhaustion, and why decoupled stream buffering with post-attribution credit clawbacks is the only viable architecture.
+3. **[ClickHouse Batching Lessons](docs/posts/03-clickhouse-batching-lessons.md):** Deep dive into the MergeTree storage layout, part churn mechanics, why background merge starvation triggers the `TOO_MANY_PARTS` error, why memory `Buffer` tables risk data loss, and how to write a zero-copy dual-trigger batch writer in Go.
+4. **[Building a Fraud Generator Before the Detector](docs/posts/04-building-a-fraud-generator-before-the-detector.md):** Overcoming the machine learning cold-start paradox in ad fraud, modeling human cognitive reaction physics (lognormal latency distributions), simulating 5 adversarial attack vectors, and establishing verifiable ground-truth evaluation baselines.
 
 ---
 
