@@ -32,12 +32,16 @@ FEATURE_NAMES = [
     "is_bot_ua",
     "hour_sin",
     "hour_cos",
+    "touch_pressure",
+    "trajectory_curvature",
+    "gyro_variance",
+    "is_emulator",
 ]
 
 
 def extract_features_from_event(event: dict) -> np.ndarray:
     """Extract numeric feature array from a single event dictionary."""
-    ts_str = event.get("timestamp")
+    ts_str = event.get("timestamp", "")
     try:
         dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
         hour = dt.hour
@@ -54,10 +58,17 @@ def extract_features_from_event(event: dict) -> np.ndarray:
     dev_vel_60s = float(event.get("device_velocity_60s", 2.0))
 
     ip = event.get("ip", "")
-    is_dc = 1.0 if (ip.startswith("3.") or ip.startswith("35.") or ip.startswith("159.65.") or ip.startswith("168.119.")) else 0.0
+    is_dc = 1.0 if (ip.startswith("3.") or ip.startswith("35.") or ip.startswith("159.65.") or ip.startswith("168.119.") or ip.startswith("51.68.")) else 0.0
 
     ua = event.get("user_agent", "").lower()
     is_bot = 1.0 if any(b in ua for b in ["headless", "puppeteer", "requests", "curl", "scrapy", "bot"]) else 0.0
+
+    # Behavioral biometrics extraction
+    biometrics = event.get("biometrics") or {}
+    touch_pressure = float(biometrics.get("touch_pressure", event.get("touch_pressure", 0.52)))
+    traj_curvature = float(biometrics.get("trajectory_curvature", event.get("trajectory_curvature", 0.18)))
+    gyro_var = float(biometrics.get("gyro_variance", event.get("gyro_variance", 0.025)))
+    is_emu = 1.0 if (biometrics.get("is_emulator", event.get("is_emulator", False))) else 0.0
 
     return np.array([
         click_to_imp_ms,
@@ -68,6 +79,10 @@ def extract_features_from_event(event: dict) -> np.ndarray:
         is_bot,
         hour_sin,
         hour_cos,
+        touch_pressure,
+        traj_curvature,
+        gyro_var,
+        is_emu,
     ], dtype=np.float32)
 
 
@@ -77,7 +92,7 @@ def generate_synthetic_features(n_samples: int = 25000, fraud_rate: float = 0.18
     n_fraud = int(n_samples * fraud_rate)
     n_valid = n_samples - n_fraud
 
-    # 1. Valid clicks: human reaction delay (lognormal, median ~4.5s), low velocity
+    # 1. Valid clicks: human reaction delay, low velocity, natural biomechanics
     valid_delay = rng.lognormal(mean=8.4, sigma=0.6, size=n_valid) # ~4000ms
     valid_delay = np.clip(valid_delay, 1200, 35000)
     valid_ip_vel = rng.poisson(lam=1.1, size=n_valid) + 1
@@ -87,8 +102,14 @@ def generate_synthetic_features(n_samples: int = 25000, fraud_rate: float = 0.18
     valid_bot = np.zeros(n_valid)
     valid_hours = rng.integers(0, 24, size=n_valid)
 
-    # 2. Fraud clicks: multi-pattern mixtures
-    patterns = rng.integers(0, 4, size=n_fraud)
+    # Valid biometrics: thumb curvature (0.08 - 0.28), tremor variance (0.012 - 0.040), normal pressure
+    valid_pressure = np.clip(rng.normal(loc=0.52, scale=0.09, size=n_valid), 0.25, 0.85)
+    valid_curvature = rng.uniform(0.08, 0.28, size=n_valid)
+    valid_gyro = rng.uniform(0.012, 0.040, size=n_valid)
+    valid_emu = np.zeros(n_valid)
+
+    # 2. Fraud clicks: multi-pattern mixtures including emulator farms and linear touch swarms
+    patterns = rng.integers(0, 6, size=n_fraud)
     fraud_delay = np.zeros(n_fraud)
     fraud_ip_vel = np.zeros(n_fraud)
     fraud_dev_10s = np.zeros(n_fraud)
@@ -96,6 +117,10 @@ def generate_synthetic_features(n_samples: int = 25000, fraud_rate: float = 0.18
     fraud_dc = np.zeros(n_fraud)
     fraud_bot = np.zeros(n_fraud)
     fraud_hours = rng.integers(0, 24, size=n_fraud)
+    fraud_pressure = np.zeros(n_fraud)
+    fraud_curvature = np.zeros(n_fraud)
+    fraud_gyro = np.zeros(n_fraud)
+    fraud_emu = np.zeros(n_fraud)
 
     for i in range(n_fraud):
         p = patterns[i]
@@ -105,12 +130,18 @@ def generate_synthetic_features(n_samples: int = 25000, fraud_rate: float = 0.18
             fraud_ip_vel[i] = rng.integers(1, 3)
             fraud_dev_10s[i] = 1
             fraud_dev_60s[i] = 1
+            fraud_pressure[i] = 0.8
+            fraud_curvature[i] = 0.001
+            fraud_gyro[i] = 0.002
         elif p == 1:
             # Device/IP click flood
             fraud_delay[i] = rng.uniform(100, 300)
             fraud_ip_vel[i] = rng.integers(16, 45)
             fraud_dev_10s[i] = rng.integers(8, 25)
             fraud_dev_60s[i] = rng.integers(25, 70)
+            fraud_pressure[i] = 0.9
+            fraud_curvature[i] = 0.005
+            fraud_gyro[i] = 0.001
         elif p == 2:
             # Datacenter crawler
             fraud_delay[i] = rng.uniform(1500, 4000)
@@ -118,13 +149,38 @@ def generate_synthetic_features(n_samples: int = 25000, fraud_rate: float = 0.18
             fraud_dev_10s[i] = 1
             fraud_dev_60s[i] = 2
             fraud_dc[i] = 1.0
-        else:
+            fraud_pressure[i] = 0.5
+            fraud_curvature[i] = 0.04
+            fraud_gyro[i] = 0.004
+        elif p == 3:
             # Bot UA scraper
             fraud_delay[i] = rng.uniform(1000, 2500)
             fraud_ip_vel[i] = rng.integers(3, 8)
             fraud_dev_10s[i] = 2
             fraud_dev_60s[i] = 4
             fraud_bot[i] = 1.0
+            fraud_pressure[i] = 1.0
+            fraud_curvature[i] = 0.0
+            fraud_gyro[i] = 0.0
+        elif p == 4:
+            # Android Emulator Farm: zero gyroscope tremor
+            fraud_delay[i] = rng.uniform(1100, 3200)
+            fraud_ip_vel[i] = rng.integers(1, 4)
+            fraud_dev_10s[i] = 1
+            fraud_dev_60s[i] = 2
+            fraud_pressure[i] = 0.50
+            fraud_curvature[i] = 0.02
+            fraud_gyro[i] = 0.0 # Absolute zero gyro hardware sensor
+            fraud_emu[i] = 1.0
+        else:
+            # Scripted Bot Swarm: Linear trajectory swipe via adb input
+            fraud_delay[i] = rng.uniform(600, 1800)
+            fraud_ip_vel[i] = rng.integers(2, 6)
+            fraud_dev_10s[i] = 2
+            fraud_dev_60s[i] = 3
+            fraud_pressure[i] = 1.0 # Exact 1.0 binary pressure
+            fraud_curvature[i] = 0.0001 # Mathematically straight coordinate line
+            fraud_gyro[i] = 0.0001
 
     # Combine
     X_delay = np.concatenate([valid_delay, fraud_delay])
@@ -134,6 +190,10 @@ def generate_synthetic_features(n_samples: int = 25000, fraud_rate: float = 0.18
     X_dc = np.concatenate([valid_dc, fraud_dc])
     X_bot = np.concatenate([valid_bot, fraud_bot])
     X_hours = np.concatenate([valid_hours, fraud_hours])
+    X_pressure = np.concatenate([valid_pressure, fraud_pressure])
+    X_curvature = np.concatenate([valid_curvature, fraud_curvature])
+    X_gyro = np.concatenate([valid_gyro, fraud_gyro])
+    X_emu = np.concatenate([valid_emu, fraud_emu])
 
     X_sin = np.sin(2 * np.pi * X_hours / 24.0)
     X_cos = np.cos(2 * np.pi * X_hours / 24.0)
@@ -147,6 +207,10 @@ def generate_synthetic_features(n_samples: int = 25000, fraud_rate: float = 0.18
         X_bot,
         X_sin,
         X_cos,
+        X_pressure,
+        X_curvature,
+        X_gyro,
+        X_emu,
     ])
     y = np.concatenate([np.zeros(n_valid, dtype=int), np.ones(n_fraud, dtype=int)])
 

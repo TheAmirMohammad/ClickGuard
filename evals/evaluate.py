@@ -64,6 +64,20 @@ def evaluate_rules_only(event: dict) -> tuple[bool, str]:
     if ip_vel > 15:
         return True, "ip_velocity"
 
+    # 7. Hardware emulator detection
+    biometrics = event.get("biometrics") or {}
+    is_emu = biometrics.get("is_emulator", event.get("is_emulator", False))
+    gyro_var = float(biometrics.get("gyro_variance", event.get("gyro_variance", 0.025)))
+    traj_curvature = float(biometrics.get("trajectory_curvature", event.get("trajectory_curvature", 0.18)))
+    pressure = float(biometrics.get("touch_pressure", event.get("touch_pressure", 0.52)))
+
+    if is_emu or gyro_var == 0.0:
+        return True, "emulator"
+
+    # 8. Scripted linear bot swipe
+    if traj_curvature < 0.005 or (pressure >= 1.0 and traj_curvature < 0.01):
+        return True, "biometric_bot"
+
     return False, "valid"
 
 

@@ -46,6 +46,10 @@ type clickFeatureInput struct {
 	IsDatacenterIP      float64 `json:"is_datacenter_ip"`
 	IsBotUA             float64 `json:"is_bot_ua"`
 	Hour                int     `json:"hour"`
+	TouchPressure       float64 `json:"touch_pressure"`
+	TrajectoryCurvature float64 `json:"trajectory_curvature"`
+	GyroVariance        float64 `json:"gyro_variance"`
+	IsEmulator          float64 `json:"is_emulator"`
 }
 
 type batchScoreRequest struct {
@@ -87,6 +91,19 @@ func (c *Client) ScoreBatch(ctx context.Context, clicks []domain.ScoredClick) ([
 			isBot = 1.0
 		}
 
+		touchPressure := 0.5
+		trajCurv := 0.18
+		gyroVar := 0.025
+		isEmu := 0.0
+		if sc.Biometrics != nil {
+			touchPressure = sc.Biometrics.TouchPressure
+			trajCurv = sc.Biometrics.TrajectoryCurvature
+			gyroVar = sc.Biometrics.GyroVariance
+			if sc.Biometrics.IsEmulator {
+				isEmu = 1.0
+			}
+		}
+
 		features[i] = clickFeatureInput{
 			ClickID:             sc.ClickID,
 			ClickToImpressionMs: float64(sc.ClickToImpressionMs),
@@ -96,6 +113,10 @@ func (c *Client) ScoreBatch(ctx context.Context, clicks []domain.ScoredClick) ([
 			IsDatacenterIP:      isDC,
 			IsBotUA:             isBot,
 			Hour:                sc.Timestamp.Hour(),
+			TouchPressure:       touchPressure,
+			TrajectoryCurvature: trajCurv,
+			GyroVariance:        gyroVar,
+			IsEmulator:          isEmu,
 		}
 	}
 

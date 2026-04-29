@@ -232,13 +232,24 @@ func (bw *BatchWriter) FlushClicks(ctx context.Context) error {
 	}
 
 	start := time.Now()
-	batch, err := bw.client.conn.PrepareBatch(ctx, "INSERT INTO clickguard.raw_clicks (event_id, impression_id, campaign_id, placement_id, publisher_id, device_id, ip, user_agent, click_cost, timestamp)")
+	batch, err := bw.client.conn.PrepareBatch(ctx, "INSERT INTO clickguard.raw_clicks (event_id, impression_id, campaign_id, placement_id, publisher_id, device_id, ip, user_agent, click_cost, touch_pressure, trajectory_curvature, gyro_variance, is_emulator, timestamp)")
 	if err != nil {
 		telemetry.ClickHouseBatchesTotal.WithLabelValues("raw_clicks", "error").Inc()
 		return fmt.Errorf("prepare raw_clicks batch error: %w", err)
 	}
 
 	for _, item := range items {
+		var pressure, curvature, gyro float32
+		var isEmulator uint8
+		if item.Biometrics != nil {
+			pressure = float32(item.Biometrics.TouchPressure)
+			curvature = float32(item.Biometrics.TrajectoryCurvature)
+			gyro = float32(item.Biometrics.GyroVariance)
+			if item.Biometrics.IsEmulator {
+				isEmulator = 1
+			}
+		}
+
 		err := batch.Append(
 			item.EventID,
 			item.ImpressionID,
@@ -249,6 +260,10 @@ func (bw *BatchWriter) FlushClicks(ctx context.Context) error {
 			item.IP,
 			item.UserAgent,
 			item.ClickCost,
+			pressure,
+			curvature,
+			gyro,
+			isEmulator,
 			item.Timestamp,
 		)
 		if err != nil {
@@ -287,7 +302,8 @@ func (bw *BatchWriter) FlushScoredClicks(ctx context.Context) error {
 	query := `INSERT INTO clickguard.scored_clicks (
 		click_id, impression_id, campaign_id, placement_id, publisher_id,
 		device_id, ip, user_agent, click_cost, timestamp,
-		click_to_impression_ms, is_fraud, fraud_score, fraud_reason,
+		click_to_impression_ms, touch_pressure, trajectory_curvature, gyro_variance, is_emulator,
+		is_fraud, fraud_score, fraud_reason,
 		rule_triggered, ml_score, evaluated_at, is_fraud_ground_truth, fraud_type_ground_truth
 	)`
 	batch, err := bw.client.conn.PrepareBatch(ctx, query)
@@ -306,6 +322,17 @@ func (bw *BatchWriter) FlushScoredClicks(ctx context.Context) error {
 			isFraudGroundTruthUint = 1
 		}
 
+		var pressure, curvature, gyro float32
+		var isEmulator uint8
+		if item.Biometrics != nil {
+			pressure = float32(item.Biometrics.TouchPressure)
+			curvature = float32(item.Biometrics.TrajectoryCurvature)
+			gyro = float32(item.Biometrics.GyroVariance)
+			if item.Biometrics.IsEmulator {
+				isEmulator = 1
+			}
+		}
+
 		err := batch.Append(
 			item.ClickID,
 			item.ImpressionID,
@@ -318,6 +345,10 @@ func (bw *BatchWriter) FlushScoredClicks(ctx context.Context) error {
 			item.ClickCost,
 			item.Timestamp,
 			item.ClickToImpressionMs,
+			pressure,
+			curvature,
+			gyro,
+			isEmulator,
 			isFraudUint,
 			float32(item.FraudScore),
 			string(item.FraudReason),

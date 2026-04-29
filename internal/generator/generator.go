@@ -174,12 +174,21 @@ func (g *SyntheticGenerator) GenerateNextPair() GeneratedPair {
 			ImpressionID:         impID,
 			ClickCost:            0.45 + g.rng.Float64()*1.2,
 			Timestamp:            clickTime,
+			Biometrics: &domain.Biometrics{
+				TouchPressure:       0.35 + g.rng.Float64()*0.40,
+				TouchMajorRadius:    14.0 + g.rng.Float64()*10.0,
+				SwipeDurationMs:     80 + int64(g.rng.Intn(120)),
+				TrajectoryPoints:    10 + g.rng.Intn(15),
+				TrajectoryCurvature: 0.10 + g.rng.Float64()*0.20,
+				GyroVariance:        0.015 + g.rng.Float64()*0.025,
+				IsEmulator:          false,
+			},
 			IsFraudGroundTruth:   false,
 			FraudTypeGroundTruth: "valid",
 		}
 	} else {
-		// Fraudulent click: choose one of 5 distinct fraud patterns
-		patternRoll := g.rng.Intn(5)
+		// Fraudulent click: choose one of 7 distinct fraud patterns
+		patternRoll := g.rng.Intn(7)
 		switch patternRoll {
 		case 0:
 			// Click Injection / Fast Click (sub-50ms)
@@ -195,6 +204,15 @@ func (g *SyntheticGenerator) GenerateNextPair() GeneratedPair {
 				ImpressionID:         impID,
 				ClickCost:            0.95,
 				Timestamp:            g.now.Add(time.Duration(fastDelayMs) * time.Millisecond),
+				Biometrics: &domain.Biometrics{
+					TouchPressure:       0.80,
+					TouchMajorRadius:    10.0,
+					SwipeDurationMs:     20,
+					TrajectoryPoints:    2,
+					TrajectoryCurvature: 0.001,
+					GyroVariance:        0.002,
+					IsEmulator:          false,
+				},
 				IsFraudGroundTruth:   true,
 				FraudTypeGroundTruth: "click_injection",
 			}
@@ -212,6 +230,15 @@ func (g *SyntheticGenerator) GenerateNextPair() GeneratedPair {
 				ImpressionID:         fmt.Sprintf("imp_fake_%s", randomHex(6)), // Not in cache
 				ClickCost:            0.75,
 				Timestamp:            g.now.Add(2 * time.Second),
+				Biometrics: &domain.Biometrics{
+					TouchPressure:       0.45,
+					TouchMajorRadius:    15.0,
+					SwipeDurationMs:     90,
+					TrajectoryPoints:    8,
+					TrajectoryCurvature: 0.12,
+					GyroVariance:        0.018,
+					IsEmulator:          false,
+				},
 				IsFraudGroundTruth:   true,
 				FraudTypeGroundTruth: "orphan_click",
 			}
@@ -232,6 +259,15 @@ func (g *SyntheticGenerator) GenerateNextPair() GeneratedPair {
 				ImpressionID:         impID,
 				ClickCost:            1.20,
 				Timestamp:            g.now.Add(150 * time.Millisecond),
+				Biometrics: &domain.Biometrics{
+					TouchPressure:       0.90,
+					TouchMajorRadius:    8.0,
+					SwipeDurationMs:     30,
+					TrajectoryPoints:    3,
+					TrajectoryCurvature: 0.005,
+					GyroVariance:        0.001,
+					IsEmulator:          false,
+				},
 				IsFraudGroundTruth:   true,
 				FraudTypeGroundTruth: "device_velocity",
 			}
@@ -250,11 +286,20 @@ func (g *SyntheticGenerator) GenerateNextPair() GeneratedPair {
 				ImpressionID:         impID,
 				ClickCost:            0.60,
 				Timestamp:            g.now.Add(2500 * time.Millisecond),
+				Biometrics: &domain.Biometrics{
+					TouchPressure:       0.50,
+					TouchMajorRadius:    12.0,
+					SwipeDurationMs:     70,
+					TrajectoryPoints:    6,
+					TrajectoryCurvature: 0.04,
+					GyroVariance:        0.004,
+					IsEmulator:          false,
+				},
 				IsFraudGroundTruth:   true,
 				FraudTypeGroundTruth: "datacenter_ip",
 			}
 
-		default:
+		case 4:
 			// Bot Crawler User Agent
 			botUA := g.botUserAgents[g.rng.Intn(len(g.botUserAgents))]
 			clickEvent = domain.Event{
@@ -268,8 +313,69 @@ func (g *SyntheticGenerator) GenerateNextPair() GeneratedPair {
 				ImpressionID:         impID,
 				ClickCost:            0.50,
 				Timestamp:            g.now.Add(1800 * time.Millisecond),
+				Biometrics: &domain.Biometrics{
+					TouchPressure:       1.0,
+					TouchMajorRadius:    0.0,
+					SwipeDurationMs:     0,
+					TrajectoryPoints:    1,
+					TrajectoryCurvature: 0.0,
+					GyroVariance:        0.0,
+					IsEmulator:          false,
+				},
 				IsFraudGroundTruth:   true,
 				FraudTypeGroundTruth: "bot_user_agent",
+			}
+
+		case 5:
+			// Android Emulator Farm (QEMU / Genymotion / Nox with zero gyro sensor)
+			clickEvent = domain.Event{
+				EventID:              clickID,
+				EventType:            domain.EventTypeClick,
+				CampaignID:           campaignID,
+				PlacementID:          placementID,
+				DeviceID:             fmt.Sprintf("emu_bot_%s", randomHex(4)),
+				IP:                   ip,
+				UserAgent:            "Mozilla/5.0 (Linux; U; Android 12; generic_x86_64 Build/MASTER) AppleWebKit/537.36 Mobile Safari/537.36",
+				ImpressionID:         impID,
+				ClickCost:            0.85,
+				Timestamp:            g.now.Add(1200 * time.Millisecond),
+				Biometrics: &domain.Biometrics{
+					TouchPressure:       0.50,
+					TouchMajorRadius:    15.0,
+					SwipeDurationMs:     110,
+					TrajectoryPoints:    12,
+					TrajectoryCurvature: 0.02,
+					GyroVariance:        0.0, // Zero gyroscope tremor on emulators
+					IsEmulator:          true,
+				},
+				IsFraudGroundTruth:   true,
+				FraudTypeGroundTruth: "emulator",
+			}
+
+		default:
+			// Automated Bot Swarm: Linear trajectory swipe via scripted adb shell
+			clickEvent = domain.Event{
+				EventID:              clickID,
+				EventType:            domain.EventTypeClick,
+				CampaignID:           campaignID,
+				PlacementID:          placementID,
+				DeviceID:             deviceID,
+				IP:                   ip,
+				UserAgent:            ua,
+				ImpressionID:         impID,
+				ClickCost:            1.10,
+				Timestamp:            g.now.Add(800 * time.Millisecond),
+				Biometrics: &domain.Biometrics{
+					TouchPressure:       1.0,    // Constant binary touch pressure
+					TouchMajorRadius:    5.0,    // Pinpoint touch area
+					SwipeDurationMs:     150,
+					TrajectoryPoints:    15,
+					TrajectoryCurvature: 0.0001, // Perfectly straight mathematical trajectory
+					GyroVariance:        0.0001, // Stationary desktop host
+					IsEmulator:          false,
+				},
+				IsFraudGroundTruth:   true,
+				FraudTypeGroundTruth: "biometric_bot",
 			}
 		}
 	}

@@ -15,6 +15,8 @@ const (
 	ReasonIPVelocity      FraudReason = "ip_velocity"
 	ReasonBotUserAgent    FraudReason = "bot_user_agent"
 	ReasonDatacenterIP    FraudReason = "datacenter_ip"
+	ReasonBiometricBot    FraudReason = "biometric_bot"
+	ReasonEmulator        FraudReason = "emulator"
 	ReasonMLAnomaly       FraudReason = "ml_anomaly"
 )
 
@@ -31,6 +33,7 @@ type ScoredClick struct {
 	ClickCost             float64     `json:"click_cost"`
 	Timestamp             time.Time   `json:"timestamp"`
 	ClickToImpressionMs   int64       `json:"click_to_impression_ms"`
+	Biometrics            *Biometrics `json:"biometrics,omitempty"`
 	IsFraud               bool        `json:"is_fraud"`
 	FraudScore            float64     `json:"fraud_score"`
 	FraudReason           FraudReason `json:"fraud_reason"`

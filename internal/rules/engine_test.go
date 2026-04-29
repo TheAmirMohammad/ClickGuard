@@ -84,4 +84,36 @@ func TestRuleEngine(t *testing.T) {
 	if !res.IsFraud || res.FraudReason != domain.ReasonDatacenterIP {
 		t.Errorf("expected datacenter_ip, got %v", res.FraudReason)
 	}
+
+	// 8. Hardware emulator detection (zero gyroscope variance)
+	emuClick := baseClick
+	emuClick.Biometrics = &domain.Biometrics{
+		TouchPressure:       0.5,
+		TouchMajorRadius:    14.0,
+		SwipeDurationMs:     100,
+		TrajectoryPoints:    10,
+		TrajectoryCurvature: 0.15,
+		GyroVariance:        0.0, // Zero gyro sensor
+		IsEmulator:          true,
+	}
+	res = engine.Evaluate(emuClick, ctxValid)
+	if !res.IsFraud || res.FraudReason != domain.ReasonEmulator {
+		t.Errorf("expected emulator, got %v", res.FraudReason)
+	}
+
+	// 9. Scripted linear bot swipe
+	botSwipeClick := baseClick
+	botSwipeClick.Biometrics = &domain.Biometrics{
+		TouchPressure:       1.0,
+		TouchMajorRadius:    5.0,
+		SwipeDurationMs:     150,
+		TrajectoryPoints:    12,
+		TrajectoryCurvature: 0.0001, // Perfectly straight mathematical trajectory
+		GyroVariance:        0.0001,
+		IsEmulator:          false,
+	}
+	res = engine.Evaluate(botSwipeClick, ctxValid)
+	if !res.IsFraud || res.FraudReason != domain.ReasonBiometricBot {
+		t.Errorf("expected biometric_bot, got %v", res.FraudReason)
+	}
 }
