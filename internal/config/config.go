@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -12,6 +13,12 @@ type Config struct {
 	LogLevel                   string
 	HTTPPort                   string
 	MetricsPort                string
+
+	// Stream Buffer Tiering (redis or kafka)
+	StreamDriver               string
+	KafkaBrokers               []string
+	KafkaTopic                 string
+	KafkaConsumerGroup         string
 
 	// Redis
 	RedisAddr                  string
@@ -51,6 +58,11 @@ func Load() *Config {
 		LogLevel:                   getEnv("LOG_LEVEL", "info"),
 		HTTPPort:                   getEnv("HTTP_PORT", "8080"),
 		MetricsPort:                getEnv("METRICS_PORT", "9090"),
+
+		StreamDriver:               getEnv("STREAM_DRIVER", "redis"),
+		KafkaBrokers:               strings.Split(getEnv("KAFKA_BROKERS", "localhost:9092"), ","),
+		KafkaTopic:                 getEnv("KAFKA_TOPIC", "clickguard.events.stream"),
+		KafkaConsumerGroup:         getEnv("KAFKA_CONSUMER_GROUP", "clickguard-consumers"),
 
 		RedisAddr:                  getEnv("REDIS_ADDR", "localhost:6379"),
 		RedisPassword:              getEnv("REDIS_PASSWORD", ""),

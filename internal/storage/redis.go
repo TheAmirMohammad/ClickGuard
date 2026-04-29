@@ -82,3 +82,85 @@ func (r *RedisClient) EnsureConsumerGroup(ctx context.Context, stream, group str
 	}
 	return nil
 }
+
+// RedisStreamProducer implements StreamProducer for Redis Streams.
+type RedisStreamProducer struct {
+	client     *RedisClient
+	streamName string
+}
+
+// NewRedisStreamProducer wraps RedisClient to implement StreamProducer.
+func NewRedisStreamProducer(client *RedisClient, streamName string) *RedisStreamProducer {
+	return &RedisStreamProducer{client: client, streamName: streamName}
+}
+
+func (p *RedisStreamProducer) Enqueue(ctx context.Context, key string, payload []byte) error {
+	_, err := p.client.EnqueueEvent(ctx, p.streamName, payload)
+	return err
+}
+
+func (p *RedisStreamProducer) Close() error {
+	return nil
+}
+
+// RedisStreamConsumer implements StreamConsumer for Redis Streams.
+type RedisStreamConsumer struct {
+	client       *RedisClient
+	streamName   string
+	groupName    string
+	consumerName string
+}
+
+// NewRedisStreamConsumer wraps RedisClient to implement StreamConsumer.
+func NewRedisStreamConsumer(client *RedisClient, streamName, groupName, consumerName string) *RedisStreamConsumer {
+	return &RedisStreamConsumer{
+		client:       client,
+		streamName:   streamName,
+		groupName:    groupName,
+		consumerName: consumerName,
+	}
+}
+
+func (c *RedisStreamConsumer) FetchBatch(ctx context.Context, maxCount int) ([]StreamMessage, error) {
+	streams, err := c.client.Client().XReadGroup(ctx, &redis.XReadGroupArgs{
+		Group:    c.groupName,
+		Consumer: c.consumerName,
+		Streams:  []string{c.streamName, ">"},
+		Count:    int64(maxCount),
+		Block:    500 * time.Millisecond,
+	}).Result()
+
+	if err != nil {
+		if err == redis.Nil {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var messages []StreamMessage
+	for _, s := range streams {
+		for _, msg := range s.Messages {
+			rawPayload, ok := msg.Values["payload"].(string)
+			if !ok {
+				if b, isBytes := msg.Values["payload"].([]byte); isBytes {
+					rawPayload = string(b)
+				}
+			}
+			msgID := msg.ID
+			messages = append(messages, StreamMessage{
+				ID:      msgID,
+				Key:     "",
+				Payload: []byte(rawPayload),
+				Commit: func(commitCtx context.Context) error {
+					return c.client.Client().XAck(commitCtx, c.streamName, c.groupName, msgID).Err()
+				},
+			})
+		}
+	}
+	return messages, nil
+}
+
+func (c *RedisStreamConsumer) Close() error {
+	return nil
+}
+

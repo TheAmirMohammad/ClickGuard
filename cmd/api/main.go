@@ -83,6 +83,17 @@ func main() {
 		chPingFunc,
 	)
 
+	// Pluggable Stream Producer (Kafka/Redpanda or Redis Streams)
+	if cfg.StreamDriver == "kafka" {
+		logger.Info("Using Kafka/Redpanda stream buffer", "brokers", cfg.KafkaBrokers, "topic", cfg.KafkaTopic)
+		kafkaProd := storage.NewKafkaProducer(cfg.KafkaBrokers, cfg.KafkaTopic)
+		defer kafkaProd.Close()
+		handler.SetProducer(kafkaProd)
+	} else if redisClient != nil {
+		logger.Info("Using Redis Streams buffer", "stream", cfg.RedisStreamName)
+		handler.SetProducer(storage.NewRedisStreamProducer(redisClient, cfg.RedisStreamName))
+	}
+
 	// Router setup
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
