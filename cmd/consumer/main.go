@@ -88,6 +88,17 @@ func main() {
 		batchWriter,
 	)
 
+	// Pluggable Stream Consumer (Kafka/Redpanda or Redis Streams)
+	if cfg.StreamDriver == "kafka" {
+		logger.Info("Using Kafka/Redpanda consumer group", "brokers", cfg.KafkaBrokers, "topic", cfg.KafkaTopic, "group", cfg.KafkaConsumerGroup)
+		kafkaCons := storage.NewKafkaConsumer(cfg.KafkaBrokers, cfg.KafkaTopic, cfg.KafkaConsumerGroup)
+		defer kafkaCons.Close()
+		worker.SetStreamConsumer(kafkaCons)
+	} else if redisClient != nil {
+		logger.Info("Using Redis Streams consumer group", "stream", cfg.RedisStreamName, "group", cfg.RedisConsumerGroup)
+		worker.SetStreamConsumer(storage.NewRedisStreamConsumer(redisClient, cfg.RedisStreamName, cfg.RedisConsumerGroup, cfg.RedisConsumerName))
+	}
+
 	ctx, cancelWorker := context.WithCancel(context.Background())
 	worker.Start(ctx)
 

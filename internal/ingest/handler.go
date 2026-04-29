@@ -25,11 +25,17 @@ type ReportingService interface {
 // IngestHandler handles HTTP traffic for ingestion, reporting, and observability.
 type IngestHandler struct {
 	redis        *storage.RedisClient
+	producer     storage.StreamProducer
 	streamName   string
 	dedupe       Deduplicator
 	backpressure *BackpressureController
 	reporting    ReportingService
 	chPing       func(ctx context.Context) error
+}
+
+// SetProducer configures the stream producer (e.g., Kafka or Redis).
+func (h *IngestHandler) SetProducer(p storage.StreamProducer) {
+	h.producer = p
 }
 
 // NewIngestHandler constructs an initialized IngestHandler.
@@ -123,8 +129,20 @@ func (h *IngestHandler) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// 3. Enqueue to Redis Stream
-		if h.redis != nil {
+		// 3. Enqueue to Stream Buffer (Kafka or Redis Streams)
+		if h.producer != nil {
+			data, err := json.Marshal(event)
+			if err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "marshal_error", "Failed to encode event")
+				return
+			}
+			err = h.producer.Enqueue(ctx, event.CampaignID, data)
+			if err != nil {
+				telemetry.IngestEventsTotal.WithLabelValues(string(event.EventType), "error").Inc()
+				writeJSONError(w, http.StatusServiceUnavailable, "buffer_error", "Failed to append to event buffer")
+				return
+			}
+		} else if h.redis != nil {
 			data, err := json.Marshal(event)
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, "marshal_error", "Failed to encode event")
