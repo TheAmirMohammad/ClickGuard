@@ -164,6 +164,35 @@ func (e *Engine) Evaluate(click domain.Event, ctx Context) EvaluationResult {
 		}
 	}
 
+	// Rule 7: Hardware Emulator Detection (Zero Gyro Variance or Hardware Build Flag)
+	if click.Biometrics != nil {
+		if click.Biometrics.IsEmulator || (click.Biometrics.GyroVariance == 0.0 && click.Biometrics.TrajectoryPoints > 1) {
+			matchedRules = append(matchedRules, "RULE_EMULATOR_HARDWARE")
+			telemetry.RulesTriggeredTotal.WithLabelValues("emulator").Inc()
+			return EvaluationResult{
+				IsFraud:       true,
+				FraudReason:   domain.ReasonEmulator,
+				RuleTriggered: "RULE_EMULATOR_HARDWARE",
+				Score:         1.0,
+				MatchedRules:  matchedRules,
+			}
+		}
+
+		// Rule 8: Linear Bot Swipe / Synthetic Touch Injection (Straight Lines or Scripted Binary Pressure)
+		if (click.Biometrics.TrajectoryCurvature < 0.005 && click.Biometrics.TrajectoryPoints >= 3) ||
+			(click.Biometrics.TouchPressure >= 1.0 && click.Biometrics.TrajectoryCurvature < 0.01) {
+			matchedRules = append(matchedRules, "RULE_LINEAR_BOT_SWIPE")
+			telemetry.RulesTriggeredTotal.WithLabelValues("biometric_bot").Inc()
+			return EvaluationResult{
+				IsFraud:       true,
+				FraudReason:   domain.ReasonBiometricBot,
+				RuleTriggered: "RULE_LINEAR_BOT_SWIPE",
+				Score:         1.0,
+				MatchedRules:  matchedRules,
+			}
+		}
+	}
+
 	// Clean under deterministic rules
 	return EvaluationResult{
 		IsFraud:       false,

@@ -17,17 +17,23 @@ import (
 
 // Worker coordinates stream consumption, feature enrichment, rule evaluation, ML scoring, and ClickHouse batch inserts.
 type Worker struct {
-	redis        *storage.RedisClient
-	streamName   string
-	groupName    string
-	consumerName string
-	featureCache FeatureCache
-	ruleEngine   *rules.Engine
-	mlClient     *mlclient.Client
-	batchWriter  *storage.BatchWriter
+	redis          *storage.RedisClient
+	streamConsumer storage.StreamConsumer
+	streamName     string
+	groupName      string
+	consumerName   string
+	featureCache   FeatureCache
+	ruleEngine     *rules.Engine
+	mlClient       *mlclient.Client
+	batchWriter    *storage.BatchWriter
 
 	stopChan chan struct{}
 	wg       sync.WaitGroup
+}
+
+// SetStreamConsumer configures the stream consumer (e.g., Kafka or Redis).
+func (w *Worker) SetStreamConsumer(c storage.StreamConsumer) {
+	w.streamConsumer = c
 }
 
 // NewWorker constructs an initialized stream worker.
@@ -81,6 +87,21 @@ func (w *Worker) consumeLoop(ctx context.Context) {
 }
 
 func (w *Worker) readAndProcessBatch(ctx context.Context) {
+	if w.streamConsumer != nil {
+		msgs, err := w.streamConsumer.FetchBatch(ctx, 500)
+		if err != nil {
+			if !errorsIsContextCanceled(err) {
+				slog.Warn("StreamConsumer fetch error", "error", err)
+				time.Sleep(100 * time.Millisecond)
+			}
+			return
+		}
+		if len(msgs) > 0 {
+			w.processStreamMessages(ctx, msgs)
+		}
+		return
+	}
+
 	if w.redis == nil {
 		time.Sleep(500 * time.Millisecond)
 		return
@@ -111,6 +132,129 @@ func (w *Worker) readAndProcessBatch(ctx context.Context) {
 		}
 		w.processMessages(ctx, stream.Messages)
 	}
+}
+
+func (w *Worker) processStreamMessages(ctx context.Context, msgs []storage.StreamMessage) {
+	start := time.Now()
+	pendingClicks := make([]domain.ScoredClick, 0)
+	commitFuncs := make([]func(ctx context.Context) error, 0, len(msgs))
+
+	for _, msg := range msgs {
+		var event domain.Event
+		if err := json.Unmarshal(msg.Payload, &event); err != nil {
+			slog.Warn("Failed to unmarshal stream event", "msg_id", msg.ID, "error", err)
+			if msg.Commit != nil {
+				_ = msg.Commit(ctx)
+			}
+			continue
+		}
+
+		if event.EventType == domain.EventTypeImpression {
+			if w.featureCache != nil {
+				_ = w.featureCache.CacheImpression(ctx, event)
+			}
+			if w.batchWriter != nil {
+				_ = w.batchWriter.AppendImpression(ctx, event)
+			}
+			telemetry.ConsumerEventsProcessedTotal.WithLabelValues("impression", "false", "none").Inc()
+			if msg.Commit != nil {
+				commitFuncs = append(commitFuncs, msg.Commit)
+			}
+		} else if event.EventType == domain.EventTypeClick {
+			if w.batchWriter != nil {
+				_ = w.batchWriter.AppendRawClick(ctx, event)
+			}
+
+			var clickToImpMs int64 = 999999
+			hasImpression := false
+			if w.featureCache != nil {
+				if meta, err := w.featureCache.GetImpression(ctx, event.ImpressionID); err == nil && meta != nil {
+					hasImpression = true
+					clickToImpMs = event.Timestamp.Sub(meta.Timestamp).Milliseconds()
+					if clickToImpMs < 0 {
+						clickToImpMs = 0
+					}
+				}
+			}
+
+			var dev10, dev60, ip10 int64 = 1, 1, 1
+			if w.featureCache != nil {
+				d10, d60, err := w.featureCache.TrackDeviceClick(ctx, event.DeviceID)
+				if err == nil {
+					dev10, dev60 = d10, d60
+				}
+				i10, err := w.featureCache.TrackIPClick(ctx, event.IP)
+				if err == nil {
+					ip10 = i10
+				}
+			}
+
+			ruleCtx := rules.Context{
+				ClickToImpressionMs: clickToImpMs,
+				HasImpression:       hasImpression,
+				DeviceVelocity10s:   dev10,
+				DeviceVelocity60s:   dev60,
+				IPVelocity10s:       ip10,
+			}
+
+			var evalResult rules.EvaluationResult
+			if w.ruleEngine != nil {
+				evalResult = w.ruleEngine.Evaluate(event, ruleCtx)
+			}
+
+			scored := domain.ScoredClick{
+				ClickID:               event.EventID,
+				ImpressionID:          event.ImpressionID,
+				CampaignID:            event.CampaignID,
+				PlacementID:           event.PlacementID,
+				PublisherID:           event.PublisherID,
+				DeviceID:              event.DeviceID,
+				IP:                    event.IP,
+				UserAgent:             event.UserAgent,
+				ClickCost:             event.ClickCost,
+				Timestamp:             event.Timestamp,
+				ClickToImpressionMs:   clickToImpMs,
+				Biometrics:            event.Biometrics,
+				IsFraud:               evalResult.IsFraud,
+				FraudScore:            evalResult.Score,
+				FraudReason:           evalResult.FraudReason,
+				RuleTriggered:         evalResult.RuleTriggered,
+				MLScore:               0.0,
+				EvaluatedAt:           time.Now().UTC(),
+				IsFraudGroundTruth:    event.IsFraudGroundTruth,
+				FraudTypeGroundTruth:  event.FraudTypeGroundTruth,
+			}
+
+			pendingClicks = append(pendingClicks, scored)
+			if msg.Commit != nil {
+				commitFuncs = append(commitFuncs, msg.Commit)
+			}
+		}
+	}
+
+	if len(pendingClicks) > 0 && w.mlClient != nil {
+		scoredBatch, err := w.mlClient.ScoreBatch(ctx, pendingClicks)
+		if err == nil {
+			pendingClicks = scoredBatch
+		}
+	}
+
+	for _, sc := range pendingClicks {
+		if w.batchWriter != nil {
+			_ = w.batchWriter.AppendScoredClick(ctx, sc)
+		}
+		isFraudStr := "false"
+		if sc.IsFraud {
+			isFraudStr = "true"
+		}
+		telemetry.ConsumerEventsProcessedTotal.WithLabelValues("click", isFraudStr, string(sc.FraudReason)).Inc()
+	}
+
+	for _, commit := range commitFuncs {
+		_ = commit(ctx)
+	}
+
+	telemetry.ConsumerProcessingDurationSeconds.Observe(time.Since(start).Seconds())
 }
 
 func (w *Worker) processMessages(ctx context.Context, msgs []redis.XMessage) {
@@ -202,6 +346,7 @@ func (w *Worker) processMessages(ctx context.Context, msgs []redis.XMessage) {
 				ClickCost:             event.ClickCost,
 				Timestamp:             event.Timestamp,
 				ClickToImpressionMs:   clickToImpMs,
+				Biometrics:            event.Biometrics,
 				IsFraud:               evalResult.IsFraud,
 				FraudScore:            evalResult.Score,
 				FraudReason:           evalResult.FraudReason,

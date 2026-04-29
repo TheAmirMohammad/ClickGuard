@@ -16,19 +16,31 @@ const (
 	EventTypeClick      EventType = "click"
 )
 
+// Biometrics carries client-side behavioral sensor and touchscreen dynamics.
+type Biometrics struct {
+	TouchPressure       float64 `json:"touch_pressure"`       // Normalized [0.0, 1.0]
+	TouchMajorRadius    float64 `json:"touch_major_radius"`   // Finger contact area (px)
+	SwipeDurationMs     int64   `json:"swipe_duration_ms"`    // Touch down to touch up
+	TrajectoryPoints    int     `json:"trajectory_points"`    // Coordinate sample count
+	TrajectoryCurvature float64 `json:"trajectory_curvature"` // Deviation from straight line
+	GyroVariance        float64 `json:"gyro_variance"`        // Hand tremor variance
+	IsEmulator          bool    `json:"is_emulator"`          // Hardware build check
+}
+
 // Event represents an ad impression or click event ingested by ClickGuard.
 type Event struct {
-	EventID      string    `json:"event_id"`
-	EventType    EventType `json:"event_type"`
-	CampaignID   string    `json:"campaign_id"`
-	PlacementID  string    `json:"placement_id"`
-	PublisherID  string    `json:"publisher_id,omitempty"`
-	DeviceID     string    `json:"device_id"`
-	IP           string    `json:"ip"`
-	UserAgent    string    `json:"user_agent"`
-	ImpressionID string    `json:"impression_id,omitempty"`
-	ClickCost    float64   `json:"click_cost,omitempty"`
-	Timestamp    time.Time `json:"timestamp"`
+	EventID      string      `json:"event_id"`
+	EventType    EventType   `json:"event_type"`
+	CampaignID   string      `json:"campaign_id"`
+	PlacementID  string      `json:"placement_id"`
+	PublisherID  string      `json:"publisher_id,omitempty"`
+	DeviceID     string      `json:"device_id"`
+	IP           string      `json:"ip"`
+	UserAgent    string      `json:"user_agent"`
+	ImpressionID string      `json:"impression_id,omitempty"`
+	ClickCost    float64     `json:"click_cost,omitempty"`
+	Timestamp    time.Time   `json:"timestamp"`
+	Biometrics   *Biometrics `json:"biometrics,omitempty"`
 
 	// GroundTruth (used in synthetic generation / benchmarks, stripped or ignored in production)
 	IsFraudGroundTruth    bool   `json:"is_fraud_ground_truth,omitempty"`

@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS clickguard.raw_clicks (
     ip String,
     user_agent String,
     click_cost Float64,
+    touch_pressure Float32 DEFAULT 0.0,
+    trajectory_curvature Float32 DEFAULT 0.0,
+    gyro_variance Float32 DEFAULT 0.0,
+    is_emulator UInt8 DEFAULT 0,
     timestamp DateTime64(3, 'UTC'),
     created_at DateTime DEFAULT now()
 ) ENGINE = MergeTree()
@@ -49,6 +53,10 @@ CREATE TABLE IF NOT EXISTS clickguard.scored_clicks (
     click_cost Float64,
     timestamp DateTime64(3, 'UTC'),
     click_to_impression_ms Int64,
+    touch_pressure Float32 DEFAULT 0.0,
+    trajectory_curvature Float32 DEFAULT 0.0,
+    gyro_variance Float32 DEFAULT 0.0,
+    is_emulator UInt8 DEFAULT 0,
     is_fraud UInt8,
     fraud_score Float32,
     fraud_reason LowCardinality(String),
@@ -87,6 +95,8 @@ CREATE TABLE IF NOT EXISTS clickguard.hourly_campaign_quality (
     fraud_ip_velocity UInt64,
     fraud_bot_user_agent UInt64,
     fraud_datacenter_ip UInt64,
+    fraud_biometric_bot UInt64,
+    fraud_emulator UInt64,
     fraud_ml_anomaly UInt64
 ) ENGINE = SummingMergeTree()
 PARTITION BY toYYYYMM(hour)
@@ -108,6 +118,8 @@ SELECT
     countIf(fraud_reason = 'ip_velocity') AS fraud_ip_velocity,
     countIf(fraud_reason = 'bot_user_agent') AS fraud_bot_user_agent,
     countIf(fraud_reason = 'datacenter_ip') AS fraud_datacenter_ip,
+    countIf(fraud_reason = 'biometric_bot') AS fraud_biometric_bot,
+    countIf(fraud_reason = 'emulator') AS fraud_emulator,
     countIf(fraud_reason = 'ml_anomaly') AS fraud_ml_anomaly
 FROM clickguard.scored_clicks
 GROUP BY hour, campaign_id;
