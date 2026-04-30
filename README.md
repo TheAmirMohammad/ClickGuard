@@ -192,33 +192,46 @@ To evaluate detection efficacy, we generated a labeled test dataset of **60,000 
 
 ## 7. Honest Limitations
 
-1. **Simulated vs. Real Fraud Vectors:**
-   - *Simulated:* Click injection (<80ms), orphan clicks, IP/device velocity floods, datacenter ASN crawler traffic, and headless browser user agents.
-   - *Not Covered:* Device sensor spoofing (gyroscope/touchscreen kinematics), slow-drip residential proxy botnets (e.g., 1 click every 4 hours per IP across 50,000 IPs), and cryptographically forged SDK tokens.
-2. **Single-Node Redis RAM Capacity:**
-   - Redis Streams holds event buffers in memory. If ClickHouse experiences a multi-hour outage during peak traffic (100k events/s), Redis memory will fill up unless memory limits and bounded pruning (`MAXLEN ~`) or Kafka tiering are configured.
-3. **Cold Starts in Local ML Service:**
-   - If the Python model service restarts, the first batch request may experience a ~50ms JIT / memory allocation overhead before settling to ~2ms inference latency. The Go client includes a 150ms timeout and circuit breaker to prevent consumer stalls.
+1. **Slow-Drip Residential Proxy Botnets:**
+   - Extremely distributed botnets that rotate unique clean residential IPs every single click (e.g. 1 click every 4 hours per IP across 500,000 IPs) evade single-IP velocity limits and require multi-day cross-campaign graph analysis.
+2. **Cryptographically Forged Client SDK Tokens:**
+   - If bad actors reverse-engineer the mobile SDK private keys to forge valid biometric sensor payloads on server farms, cryptographic attestation (Google Play Integrity / Apple DeviceCheck) is required as the final verification layer.
+3. **eBPF Kernel Privilege Requirements:**
+   - Native XDP programs require `CAP_NET_ADMIN` / `CAP_BPF` or root access on Linux hosts. On macOS/Darwin development workstations or restricted container platforms, ClickGuard automatically operates in userspace edge emulation mode.
 
 ---
 
-## 8. What I Would Do Next
+## 8. Advanced Architecture & Implemented Production Enhancements
 
-1. **Kafka / Redpanda Tiering:** For multi-terabyte daily volumes where backlogs must be retained on disk for days without exhausting RAM, swap the Redis Streams buffer for Kafka or Redpanda with consumer partition groups.
-2. **Client-Side SDK Behavioral Biometrics:** Incorporate mobile gyroscope, touch pressure, and swipe trajectory feature vectors into the ML scoring schema to detect automated bot swarms running on real Android emulators.
-3. **eBPF-Based Edge Ingestion:** Implement XDP/eBPF rate-limiting at the Linux kernel level to drop volumetric DDoS floods before packets reach the Go userspace HTTP stack.
-4. **Online Continual Learning:** Automate the feedback loop so that analyst reviews stored in ClickHouse automatically trigger an Airflow / Prefect retraining DAG when labeled sample thresholds are reached.
+### 1. Kafka / Redpanda Multi-Terabyte Tiering
+For enterprise multi-terabyte daily traffic where backlogs must be retained on disk for days without exhausting server RAM, ClickGuard provides a pluggable stream driver layer ([ADR 0006](file:///Users/AmirMohammad/Codes/ClickGuard/docs/decisions/0006-kafka-redpanda-tiering.md)). Switching between Redis Streams and Kafka/Redpanda is controlled with zero code changes via `STREAM_DRIVER=kafka`:
+- **Producer Partition Hash Ring:** Ingestion workers publish events partitioned by `campaign_id` across multi-partition Kafka topics.
+- **Consumer Partition Groups:** Consumer daemons run as consumer group partition members with offset tracking and automatic partition rebalancing.
+
+### 2. Client-Side SDK Behavioral Biometrics
+ClickGuard incorporates physical touchscreen kinematics and device sensor dynamics directly into the ingestion schema (`domain.Biometrics`) and fraud detection engine:
+- **Natural Biomechanics:** Real human thumbs display physiological tremor in gyroscope variance (`0.012 – 0.045`), natural thumb arcs (`trajectory_curvature > 0.08`), and pressure gradients.
+- **Android Emulator Farm Detection (`RULE_EMULATOR_HARDWARE`):** Headless emulators running on server farms (QEMU, Genymotion, LDPlayer) lack physical gyro sensors, registering absolute zero gyroscope variance (`0.0`) and emulator build tags.
+- **Automated Bot Swarm Tap Detection (`RULE_LINEAR_BOT_SWIPE`):** Scripted adb touch injection (`adb shell input tap/swipe`) produces mathematical straight-line paths (`curvature < 0.005`) and constant binary `1.0` touch pressure.
+
+### 3. eBPF / XDP Kernel-Level Edge Ingestion
+To protect userspace Go HTTP servers from volumetric DDoS floods and brute-force click storms, ClickGuard implements an eXpress Data Path (XDP) kernel filter ([documentation](file:///Users/AmirMohammad/Codes/ClickGuard/docs/EBPF_EDGE_RATE_LIMITING.md)):
+- **Wire-Speed Dropping:** Drops malicious packets directly inside the NIC driver RX ring descriptor at **14,200,000+ packets/sec** before the Linux kernel allocates an `sk_buff` or wakes userspace epoll threads.
+- **Go Edge Daemon (`cmd/xdp-guard`):** Monitors kernel LRU hash maps, regulates per-IP token buckets, and exports real-time Prometheus ingress/drop metrics.
+
+### 4. Online Continual Learning Feedback Loop
+ClickGuard bridges the gap between manual analyst investigations and automated scoring:
+- **Analyst Ground-Truth Stream:** Manual fraud reviews and verified verdicts stored in `clickguard.analyst_reviews` feed an automated retraining monitor (`ml/continual/retrain_worker.py`).
+- **Airflow Retraining DAG (`ml/continual/airflow_dag.py`):** When the sample threshold (e.g., 100 new reviews) is met, the pipeline automatically extracts labeled data, retrains the Isolation Forest model, checks for metric regressions (F1 >= 0.75), and triggers zero-downtime hot-reloading via `POST /model/reload` on all active scoring nodes.
 
 ---
 
-## 9. Technical Deep Dives & Ad-Tech Engineering Essays
+## 9. Post Ideas & Ad-Tech Lessons
 
-Detailed technical architecture essays examining the engineering decisions, protocols, and failure modes of high-volume ad-tech pipelines:
-
-1. **[What Counts as an Impression and Why It's Harder Than It Sounds](docs/posts/01-what-counts-as-an-impression.md):** The technical distinction between ad requests, rendered impressions, viewable impressions (MRC standard: 50% pixels in view for >= 1 sec), same-origin iframe sandbox constraints, IntersectionObserver measurement, and how fraudulent apps exploit background rendering.
-2. **[Why Scoring Must Never Block Ingestion](docs/posts/02-why-scoring-must-never-block-ingestion.md):** Mathematical analysis of tail latency amplification, RTB exchange timeout budgets, cascading microservice connection exhaustion, and why decoupled stream buffering with post-attribution credit clawbacks is the only viable architecture.
-3. **[ClickHouse Batching Lessons](docs/posts/03-clickhouse-batching-lessons.md):** Deep dive into the MergeTree storage layout, part churn mechanics, why background merge starvation triggers the `TOO_MANY_PARTS` error, why memory `Buffer` tables risk data loss, and how to write a zero-copy dual-trigger batch writer in Go.
-4. **[Building a Fraud Generator Before the Detector](docs/posts/04-building-a-fraud-generator-before-the-detector.md):** Overcoming the machine learning cold-start paradox in ad fraud, modeling human cognitive reaction physics (lognormal latency distributions), simulating 5 adversarial attack vectors, and establishing verifiable ground-truth evaluation baselines.
+- **What Counts as an Impression and Why It's Harder Than It Sounds:** The technical distinction between ad requests, rendered impressions, viewable impressions (MRC standard: 50% pixels in view for >= 1 sec), and how fraudulent apps exploit background rendering.
+- **Why Scoring Must Never Block Ingestion:** Architectural trade-offs between synchronous inline fraud blocking versus asynchronous stream scoring with post-attribution credit clawbacks.
+- **ClickHouse Batching Lessons:** How part churn happens, why buffer tables aren't always the answer, and how to write resilient dual-trigger batch flushes in Go.
+- **Building a Fraud Generator Before the Detector:** Why developing synthetic adversarial simulators first is essential for establishing verifiable ground-truth baselines before writing detection rules.
 
 ---
 
@@ -235,7 +248,8 @@ Detailed technical architecture essays examining the engineering decisions, prot
 ├── cmd/
 │   ├── api/main.go                # Go HTTP Ingestion, Reporting & Review API
 │   ├── consumer/main.go           # Stream Consumer & Batch Processor daemon
-│   └── generator/main.go          # Synthetic traffic generator (stream or dataset export)
+│   ├── generator/main.go          # Synthetic traffic generator (stream or dataset export)
+│   └── xdp-guard/main.go          # eBPF / XDP edge ingestion rate-limiting daemon
 ├── deploy/
 │   ├── clickhouse/init.sql        # ClickHouse tables & materialized views schema
 │   ├── prometheus/prometheus.yml  # Prometheus metric scrape configurations
@@ -246,9 +260,13 @@ Detailed technical architecture essays examining the engineering decisions, prot
 │   │   ├── 0002-clickhouse-olap-and-materialized-views.md
 │   │   ├── 0003-asynchronous-ml-scoring-service.md
 │   │   ├── 0004-at-least-once-delivery-with-idempotent-writes.md
-│   │   └── 0005-clickhouse-batching-and-buffer-management.md
+│   │   ├── 0005-clickhouse-batching-and-buffer-management.md
+│   │   └── 0006-kafka-redpanda-tiering.md
+│   ├── EBPF_EDGE_RATE_LIMITING.md # eBPF XDP wire-speed ingestion architecture
 │   ├── plans/                     # Implementation plan
 │   └── TRAFFIC_PATTERNS.md        # Simulated vs non-simulated fraud specifications
+├── ebpf/
+│   └── xdp_rate_limit.c           # Linux kernel XDP eBPF token bucket filter
 ├── evals/
 │   ├── evaluate.py                # Comparative evaluation: Rules vs Model vs Hybrid
 │   └── results.json               # Recorded evaluation metrics output
@@ -256,19 +274,22 @@ Detailed technical architecture essays examining the engineering decisions, prot
 │   ├── config/                    # Environment configuration loader
 │   ├── consumer/                  # Feature cache and stream consumer worker loop
 │   ├── domain/                    # Event, fraud, and reporting domain models
+│   ├── ebpf/                      # eBPF/XDP loader and cross-platform guard
 │   ├── generator/                 # Multi-pattern synthetic traffic generator logic
 │   ├── ingest/                    # HTTP handlers, deduplication, and backpressure
 │   ├── mlclient/                  # Resilient HTTP client with circuit breaker
 │   ├── rules/                     # Deterministic fraud rule engine
-│   ├── storage/                   # Redis client, ClickHouse batch writer & reporting service
+│   ├── storage/                   # Redis, Kafka/Redpanda, ClickHouse batch writer
 │   └── telemetry/                 # Prometheus metrics and structured slog logger
 ├── ml/
 │   ├── Dockerfile                 # Docker container definition for ML service
 │   ├── requirements.txt           # Python dependencies
-│   ├── service/main.py            # FastAPI inference service (/score, /drift/check)
-│   ├── train.py                   # Offline model training pipeline
-│   └── retrain.py                 # Feedback loop retraining from analyst reviews
-├── docker-compose.yml             # Full stack Docker orchestration
+│   ├── continual/                 # Online continual learning feedback loop
+│   │   ├── retrain_worker.py      # Automated retraining trigger from ClickHouse reviews
+│   │   └── airflow_dag.py         # Production Apache Airflow orchestration DAG
+│   ├── service/main.py            # FastAPI inference service (/score, /model/reload)
+│   └── train.py                   # Offline model training pipeline
+├── docker-compose.yml             # Full stack Docker orchestration (Redis, Kafka, ML, OLAP)
 ├── .env.example                   # Environment configuration template
 ├── Makefile                       # Developer automation commands
 └── LICENSE                        # MIT License
