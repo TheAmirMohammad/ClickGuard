@@ -32,6 +32,10 @@ class ClickFeatureInput(BaseModel):
     is_datacenter_ip: float = Field(default=0.0)
     is_bot_ua: float = Field(default=0.0)
     hour: int = Field(default=12, ge=0, le=23)
+    touch_pressure: float = Field(default=0.52)
+    trajectory_curvature: float = Field(default=0.18)
+    gyro_variance: float = Field(default=0.025)
+    is_emulator: float = Field(default=0.0)
 
 
 class BatchScoreRequest(BaseModel):
@@ -80,13 +84,33 @@ def healthz():
     }
 
 
+@app.post("/model/reload")
+def reload_model():
+    """Hot-reloads the model artifact from disk without service downtime."""
+    global model_bundle
+    if not os.path.exists(MODEL_PATH):
+        raise HTTPException(status_code=404, detail=f"Model artifact not found at {MODEL_PATH}")
+    try:
+        new_bundle = joblib.load(MODEL_PATH)
+        model_bundle = new_bundle
+        print(f"[ML Service] Atomically reloaded model version {model_bundle.get('version')}")
+        return {
+            "status": "reloaded",
+            "version": model_bundle.get("version"),
+            "trained_at": model_bundle.get("trained_at"),
+            "features": model_bundle.get("features", []),
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to reload model: {str(e)}")
+
+
 @app.post("/score", response_model=BatchScoreResponse)
 def score_clicks(batch: BatchScoreRequest):
     if not batch.events:
         return BatchScoreResponse(results=[])
 
     n = len(batch.events)
-    X = np.zeros((n, 8), dtype=np.float32)
+    X = np.zeros((n, 12), dtype=np.float32)
 
     for i, evt in enumerate(batch.events):
         hour_sin = math.sin(2 * math.pi * evt.hour / 24.0)
@@ -100,6 +124,10 @@ def score_clicks(batch: BatchScoreRequest):
             evt.is_bot_ua,
             hour_sin,
             hour_cos,
+            evt.touch_pressure,
+            evt.trajectory_curvature,
+            evt.gyro_variance,
+            evt.is_emulator,
         ]
 
     results = []
@@ -138,6 +166,10 @@ def score_clicks(batch: BatchScoreRequest):
             score += 0.60
         if evt.is_bot_ua > 0.5:
             score += 0.65
+        if evt.is_emulator > 0.5 or evt.gyro_variance == 0.0:
+            score += 0.75
+        if evt.trajectory_curvature < 0.005 or (evt.touch_pressure >= 1.0 and evt.trajectory_curvature < 0.01):
+            score += 0.70
         score = min(1.0, score)
         results.append(ScoreResult(
             click_id=evt.click_id,
