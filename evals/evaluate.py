@@ -21,6 +21,7 @@ except ImportError:
     print("Please install joblib: pip install joblib")
     sys.exit(1)
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ml.train import extract_features_from_event, FEATURE_NAMES
 
 MODEL_PATH = "ml/models/clickguard_model.joblib"

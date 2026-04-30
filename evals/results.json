@@ -1,37 +1,37 @@
 {
-  "test_dataset_size": 2389,
-  "total_fraud": 495,
+  "test_dataset_size": 773,
+  "total_fraud": 157,
   "rules_only": {
-    "TP": 495,
+    "TP": 157,
     "FP": 0,
-    "TN": 1894,
+    "TN": 616,
     "FN": 0,
     "Precision": 1.0,
     "Recall": 1.0,
     "F1-Score": 1.0,
     "FPR": 0.0,
-    "Latency_us": 1.5034533273469612
+    "Latency_us": 2.058538156296494
   },
   "model_only": {
-    "TP": 185,
+    "TP": 89,
     "FP": 0,
-    "TN": 1894,
-    "FN": 310,
+    "TN": 616,
+    "FN": 68,
     "Precision": 1.0,
-    "Recall": 0.37373737373737376,
-    "F1-Score": 0.5441176470588236,
+    "Recall": 0.5668789808917197,
+    "F1-Score": 0.7235772357723577,
     "FPR": 0.0,
-    "Latency_us": 8.074874425787977
+    "Latency_us": 17.925291073301935
   },
   "combined_hybrid": {
-    "TP": 495,
+    "TP": 157,
     "FP": 0,
-    "TN": 1894,
+    "TN": 616,
     "FN": 0,
     "Precision": 1.0,
     "Recall": 1.0,
     "F1-Score": 1.0,
     "FPR": 0.0,
-    "Latency_us": 9.578327753134937
+    "Latency_us": 19.983829229598427
   }
 }
