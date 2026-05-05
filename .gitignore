@@ -65,3 +65,6 @@ ml/data/*.parquet
 scratch/
 data/
 tmp/
+
+docs/plans/
+*.plan.md
