@@ -14,15 +14,14 @@ import (
 	"github.com/clickguard/clickguard/internal/ingest"
 	"github.com/clickguard/clickguard/internal/storage"
 	"github.com/clickguard/clickguard/internal/telemetry"
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gin-gonic/gin"
 )
 
 func main() {
 	cfg := config.Load()
 	logger := telemetry.InitLogger(cfg.LogLevel)
 
-	logger.Info("Starting ClickGuard Ingestion & Reporting API",
+	logger.Info("Starting ClickGuard Ingestion & Reporting API (Gin Engine)",
 		"env", cfg.Env,
 		"http_port", cfg.HTTPPort,
 		"redis_addr", cfg.RedisAddr,
@@ -94,36 +93,27 @@ func main() {
 		handler.SetProducer(storage.NewRedisStreamProducer(redisClient, cfg.RedisStreamName))
 	}
 
-	// Router setup
-	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
-	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(10 * time.Second))
+	engine := handler.Engine()
 
 	// Structured HTTP Logger middleware
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-			t1 := time.Now()
-			next.ServeHTTP(ww, r)
-			if r.URL.Path != "/healthz" && r.URL.Path != "/metrics" {
-				logger.Debug("HTTP request",
-					"method", r.Method,
-					"path", r.URL.Path,
-					"status", ww.Status(),
-					"duration_ms", time.Since(t1).Milliseconds(),
-					"ip", r.RemoteAddr,
-				)
-			}
-		})
+	engine.Use(func(c *gin.Context) {
+		t1 := time.Now()
+		c.Next()
+		path := c.Request.URL.Path
+		if path != "/healthz" && path != "/metrics" {
+			logger.Debug("HTTP request",
+				"method", c.Request.Method,
+				"path", path,
+				"status", c.Writer.Status(),
+				"duration_ms", time.Since(t1).Milliseconds(),
+				"ip", c.ClientIP(),
+			)
+		}
 	})
-
-	handler.RegisterRoutes(r)
 
 	server := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.HTTPPort),
-		Handler:      r,
+		Handler:      engine,
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  120 * time.Second,
@@ -134,7 +124,7 @@ func main() {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
 	go func() {
-		logger.Info("ClickGuard API listening", "addr", server.Addr)
+		logger.Info("ClickGuard API listening on Gin", "addr", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("HTTP server error", "error", err)
 			os.Exit(1)

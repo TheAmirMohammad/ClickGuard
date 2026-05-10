@@ -11,17 +11,14 @@ import (
 
 	"github.com/clickguard/clickguard/internal/domain"
 	"github.com/clickguard/clickguard/internal/ingest"
-	"github.com/go-chi/chi/v5"
 )
 
 func TestIngestHandler_Healthz(t *testing.T) {
 	h := ingest.NewIngestHandler(nil, "test_stream", nil, nil, nil, nil)
-	r := chi.NewRouter()
-	h.RegisterRoutes(r)
 
 	req := httptest.NewRequest("GET", "/healthz", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	h.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
@@ -37,8 +34,6 @@ func TestIngestHandler_Healthz(t *testing.T) {
 func TestIngestHandler_Events_Deduplication(t *testing.T) {
 	dedupe := ingest.NewMemoryDeduplicator(1 * time.Hour)
 	h := ingest.NewIngestHandler(nil, "test_stream", dedupe, nil, nil, nil)
-	r := chi.NewRouter()
-	h.RegisterRoutes(r)
 
 	event := domain.Event{
 		EventID:     "evt_dup_1",
@@ -56,7 +51,7 @@ func TestIngestHandler_Events_Deduplication(t *testing.T) {
 	// First submission: accepted
 	req1 := httptest.NewRequest("POST", "/v1/events", bytes.NewReader(body))
 	w1 := httptest.NewRecorder()
-	r.ServeHTTP(w1, req1)
+	h.ServeHTTP(w1, req1)
 
 	if w1.Code != http.StatusOK {
 		t.Fatalf("expected first request 200, got %d: %s", w1.Code, w1.Body.String())
@@ -71,7 +66,7 @@ func TestIngestHandler_Events_Deduplication(t *testing.T) {
 	// Second submission with same EventID: duplicate dropped
 	req2 := httptest.NewRequest("POST", "/v1/events", bytes.NewReader(body))
 	w2 := httptest.NewRecorder()
-	r.ServeHTTP(w2, req2)
+	h.ServeHTTP(w2, req2)
 
 	if w2.Code != http.StatusOK {
 		t.Fatalf("expected duplicate request 200, got %d", w2.Code)
@@ -87,8 +82,6 @@ func TestIngestHandler_Events_Deduplication(t *testing.T) {
 func TestIngestHandler_BatchEvents(t *testing.T) {
 	dedupe := ingest.NewMemoryDeduplicator(1 * time.Hour)
 	h := ingest.NewIngestHandler(nil, "test_stream", dedupe, nil, nil, nil)
-	r := chi.NewRouter()
-	h.RegisterRoutes(r)
 
 	batch := map[string]interface{}{
 		"events": []domain.Event{
@@ -118,7 +111,7 @@ func TestIngestHandler_BatchEvents(t *testing.T) {
 	body, _ := json.Marshal(batch)
 	req := httptest.NewRequest("POST", "/v1/events", bytes.NewReader(body))
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	h.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
@@ -134,12 +127,10 @@ func TestIngestHandler_BatchEvents(t *testing.T) {
 func TestIngestHandler_Readyz(t *testing.T) {
 	chPingSuccess := func(ctx context.Context) error { return nil }
 	h := ingest.NewIngestHandler(nil, "test_stream", nil, nil, nil, chPingSuccess)
-	r := chi.NewRouter()
-	h.RegisterRoutes(r)
 
 	req := httptest.NewRequest("GET", "/readyz", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	h.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)

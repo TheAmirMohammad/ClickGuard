@@ -18,7 +18,6 @@ import (
 	"github.com/clickguard/clickguard/internal/domain"
 	"github.com/clickguard/clickguard/internal/generator"
 	"github.com/clickguard/clickguard/internal/ingest"
-	"github.com/go-chi/chi/v5"
 )
 
 func main() {
@@ -45,10 +44,8 @@ func main() {
 		// Launch in-process test server with high-performance memory deduplication
 		dedupe := ingest.NewMemoryDeduplicator(1 * time.Hour)
 		handler := ingest.NewIngestHandler(nil, "bench_stream", dedupe, nil, nil, nil)
-		r := chi.NewRouter()
-		handler.RegisterRoutes(r)
 
-		ts := httptest.NewServer(r)
+		ts := httptest.NewServer(handler.Engine())
 		defer ts.Close()
 		endpoint = ts.URL + "/v1/events"
 		client = ts.Client()
