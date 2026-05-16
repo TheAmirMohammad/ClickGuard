@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,24 @@ func TestIngestHandler_Healthz(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &res)
 	if res["status"] != "ok" {
 		t.Errorf("expected status ok, got %v", res["status"])
+	}
+}
+
+func TestIngestHandler_Dashboard(t *testing.T) {
+	h := ingest.NewIngestHandler(nil, "test_stream", nil, nil, nil, nil)
+
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for dashboard, got %d", w.Code)
+	}
+	if !strings.Contains(w.Header().Get("Content-Type"), "text/html") {
+		t.Errorf("expected text/html content-type, got %s", w.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(w.Body.String(), "ClickGuard") {
+		t.Errorf("expected ClickGuard in body")
 	}
 }
 

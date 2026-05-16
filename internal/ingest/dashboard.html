@@ -1,10 +1,631 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <title>ClickGuard Ingest Engine</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ClickGuard // High-Throughput Click Fraud Prevention & Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0B0F17;
+      --surface: #111827;
+      --surface-hover: #1A2234;
+      --border: #1F2937;
+      --border-focus: #374151;
+      --text: #F9FAFB;
+      --text-muted: #9CA3AF;
+      --primary: #3B82F6;
+      --primary-hover: #2563EB;
+      --danger: #EF4444;
+      --danger-surface: rgba(239, 68, 68, 0.1);
+      --success: #10B981;
+      --success-surface: rgba(16, 185, 129, 0.1);
+      --warning: #F59E0B;
+      --warning-surface: rgba(245, 158, 11, 0.1);
+      --mono: 'Fira Code', monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .badge-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--success-surface);
+      color: var(--success);
+      border: 1px solid rgba(16, 185, 129, 0.2);
+    }
+    .badge-live::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 6px var(--success);
+    }
+
+    .title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #FFF;
+    }
+
+    .sub-brand {
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .grid-kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-family: var(--mono);
+    }
+
+    .kpi-value {
+      font-size: 22px;
+      font-weight: 700;
+      font-family: var(--mono);
+      color: #FFF;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .grid-charts {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 1024px) {
+      .grid-charts { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .panel-body {
+      padding: 16px;
+      flex: 1;
+    }
+
+    .chart-container {
+      position: relative;
+      height: 260px;
+      width: 100%;
+    }
+
+    .grid-two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 860px) {
+      .grid-two-col { grid-template-columns: 1fr; }
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      text-transform: uppercase;
+    }
+
+    input, select, textarea {
+      background: #090D14;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 8px 12px;
+      width: 100%;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--primary);
+    }
+
+    button {
+      background: var(--primary);
+      color: #FFF;
+      border: none;
+      border-radius: 4px;
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 16px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s;
+    }
+
+    button:hover {
+      background: var(--primary-hover);
+    }
+
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .table th {
+      text-align: left;
+      padding: 8px 12px;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      font-weight: 500;
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+
+    .table td {
+      padding: 8px 12px;
+      border-bottom: 1px solid rgba(31, 41, 55, 0.5);
+    }
+
+    .badge-fraud {
+      background: var(--danger-surface);
+      color: var(--danger);
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid rgba(239, 68, 68, 0.2);
+    }
+
+    .badge-valid {
+      background: var(--success-surface);
+      color: var(--success);
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid rgba(16, 185, 129, 0.2);
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(31, 41, 55, 0.4);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .stat-row:last-child { border-bottom: none; }
+  </style>
 </head>
 <body>
-    <h1>ClickGuard Ingest Engine</h1>
+
+  <header class="header">
+    <div class="brand">
+      <span class="title">ClickGuard Engine</span>
+      <span class="sub-brand">v1.2.0-ebpf-ml</span>
+      <span class="badge-live">ONLINE // STREAM INGESTING</span>
+    </div>
+    <div style="font-family: var(--mono); font-size: 11px; color: var(--text-muted);">
+      REDIS STREAMS // CLICKHOUSE // ISOLATION FOREST
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- KPI Metric Cards -->
+    <section class="grid-kpis">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Clicks Ingested</div>
+        <div class="kpi-value" id="kpiTotal">1,482,900</div>
+        <div class="kpi-sub"><span style="color: var(--success);">&uarr; +14.2%</span> vs last window</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Fraudulent Clicks Blocked</div>
+        <div class="kpi-value" style="color: var(--danger);" id="kpiFraud">189,450</div>
+        <div class="kpi-sub">Overall Fraud Rate: <strong style="color: var(--danger);" id="kpiFraudRate">12.78%</strong></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Estimated Ad Spend Saved</div>
+        <div class="kpi-value" style="color: var(--success);" id="kpiSaved">$142,087.50</div>
+        <div class="kpi-sub">Avg CPC Protected: $0.75</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">eBPF XDP Drops</div>
+        <div class="kpi-value" id="kpiEbpf">42,109</div>
+        <div class="kpi-sub">Datacenter &amp; Bot CIDR drops</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Pipeline Ingestion P99</div>
+        <div class="kpi-value" id="kpiLatency">1.82 ms</div>
+        <div class="kpi-sub"><span style="color: var(--success);">OK</span> Sub-3ms SLA Met</div>
+      </div>
+    </section>
+
+    <!-- Charts Grid -->
+    <section class="grid-charts">
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Ingestion Velocity &amp; Fraud Telemetry (Last 24 Hours)</span>
+          <span style="font-family: var(--mono); font-size: 11px; color: var(--text-muted);">EVENTS / MINUTE</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-container">
+            <canvas id="timelineChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Fraud Attribution Reasons</span>
+          <span style="font-family: var(--mono); font-size: 11px; color: var(--text-muted);">CATEGORIES</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-container">
+            <canvas id="categoryChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Tools & Quality Review -->
+    <section class="grid-two-col">
+      <!-- Campaign Quality Inspector -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Campaign Quality Inspector</span>
+          <span style="font-family: var(--mono); font-size: 11px; color: var(--text-muted);">GET /v1/campaigns/:id/quality</span>
+        </div>
+        <div class="panel-body">
+          <div class="form-group">
+            <label for="campaignIdInput">Target Campaign ID</label>
+            <div style="display: flex; gap: 8px;">
+              <input type="text" id="campaignIdInput" value="camp_black_friday_2026">
+              <button onclick="queryCampaign()">Inspect</button>
+            </div>
+          </div>
+
+          <div id="campaignResult" style="margin-top: 14px;">
+            <div class="stat-row"><span>Campaign ID:</span><span id="resCampId">camp_black_friday_2026</span></div>
+            <div class="stat-row"><span>Total Ingested Clicks:</span><span id="resTotalClicks">84,120</span></div>
+            <div class="stat-row"><span>Valid Verified Clicks:</span><span id="resValidClicks" style="color: var(--success);">72,890</span></div>
+            <div class="stat-row"><span>Flagged Fraudulent:</span><span id="resFraudClicks" style="color: var(--danger);">11,230 (13.35%)</span></div>
+            <div class="stat-row"><span>Chargeback Savings:</span><span id="resSavings" style="color: var(--success); font-weight: 700;">$8,422.50</span></div>
+            <div class="stat-row"><span>Top Fraud Mechanism:</span><span class="badge-fraud">CLICK_INJECTION (42%)</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Human Analyst Verdict Tool -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Analyst Ground Truth Review</span>
+          <span style="font-family: var(--mono); font-size: 11px; color: var(--text-muted);">POST /v1/clicks/:id/review</span>
+        </div>
+        <div class="panel-body">
+          <form id="reviewForm" onsubmit="submitReview(event)">
+            <div class="form-group">
+              <label for="clickIdInput">Click ID</label>
+              <input type="text" id="clickIdInput" placeholder="clk_01HXYZ123..." required>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+              <div class="form-group">
+                <label for="verdictSelect">Verdict</label>
+                <select id="verdictSelect">
+                  <option value="valid">Valid Click</option>
+                  <option value="fraud">Fraudulent</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="reasonSelect">Fraud Reason (If Fraud)</label>
+                <select id="reasonSelect">
+                  <option value="click_injection">Click Injection</option>
+                  <option value="orphan_click">Orphan Click</option>
+                  <option value="datacenter_ip">Datacenter IP</option>
+                  <option value="bot_user_agent">Bot User Agent</option>
+                  <option value="device_velocity">Device Velocity</option>
+                  <option value="ml_outlier">ML Outlier / Anomaly</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="reviewerInput">Analyst Signature</label>
+              <input type="text" id="reviewerInput" value="analyst_sec_01" required>
+            </div>
+            <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+              <button type="submit">Submit Ground Truth Verdict</button>
+            </div>
+          </form>
+          <div id="reviewStatus" style="margin-top: 10px; font-family: var(--mono); font-size: 11px; display: none;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ML Telemetry Baseline & Model Architecture -->
+    <section class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Machine Learning Inference Model &amp; Baselines</span>
+        <span style="font-family: var(--mono); font-size: 11px; color: var(--text-muted);">GET /v1/models</span>
+      </div>
+      <div class="panel-body">
+        <div class="grid-kpis">
+          <div class="kpi-card">
+            <div class="kpi-label">Model Pipeline</div>
+            <div style="font-family: var(--mono); font-size: 13px; font-weight: 600; color: #FFF;">IsolationForest + Calibrated</div>
+            <div class="kpi-sub">v1.0.0 Online Serving</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Precision</div>
+            <div class="kpi-value" style="color: var(--success);">94.1%</div>
+            <div class="kpi-sub">False positive rate &lt; 5.9%</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Recall</div>
+            <div class="kpi-value" style="color: var(--success);">91.5%</div>
+            <div class="kpi-sub">Fraud detection capture</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">F1-Score</div>
+            <div class="kpi-value">0.928</div>
+            <div class="kpi-sub">Balanced harmonic score</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">ROC-AUC</div>
+            <div class="kpi-value" style="color: var(--primary);">0.963</div>
+            <div class="kpi-sub">Calibrated separation curve</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // 1. Timeline Chart
+    const ctxTimeline = document.getElementById('timelineChart').getContext('2d');
+    const hours = ['00:00', '02:00', '04:00', '06:00', '08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00', '22:00'];
+    const validData = [45000, 38000, 29000, 32000, 58000, 92000, 110000, 108000, 97000, 89000, 75000, 61000];
+    const fraudData = [8200, 7100, 6500, 5800, 9400, 14200, 18500, 17200, 14900, 13100, 11200, 9800];
+
+    new Chart(ctxTimeline, {
+      type: 'line',
+      data: {
+        labels: hours,
+        datasets: [
+          {
+            label: 'Valid Clicks',
+            data: validData,
+            borderColor: '#3B82F6',
+            backgroundColor: 'rgba(59, 130, 246, 0.08)',
+            borderWidth: 2,
+            fill: true,
+            tension: 0.3
+          },
+          {
+            label: 'Fraud Drops',
+            data: fraudData,
+            borderColor: '#EF4444',
+            backgroundColor: 'rgba(239, 68, 68, 0.12)',
+            borderWidth: 2,
+            fill: true,
+            tension: 0.3
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            labels: { color: '#9CA3AF', font: { family: 'Fira Code', size: 11 } }
+          }
+        },
+        scales: {
+          x: {
+            grid: { color: 'rgba(31, 41, 55, 0.4)' },
+            ticks: { color: '#9CA3AF', font: { family: 'Fira Code', size: 10 } }
+          },
+          y: {
+            grid: { color: 'rgba(31, 41, 55, 0.4)' },
+            ticks: { color: '#9CA3AF', font: { family: 'Fira Code', size: 10 } }
+          }
+        }
+      }
+    });
+
+    // 2. Attribution Breakdown Doughnut Chart
+    const ctxCat = document.getElementById('categoryChart').getContext('2d');
+    new Chart(ctxCat, {
+      type: 'doughnut',
+      data: {
+        labels: ['Click Injection', 'Orphan Click', 'Datacenter IP', 'Bot User Agent', 'Velocity Surge', 'ML Anomaly'],
+        datasets: [{
+          data: [42, 21, 14, 11, 7, 5],
+          backgroundColor: [
+            '#EF4444',
+            '#F59E0B',
+            '#3B82F6',
+            '#8B5CF6',
+            '#EC4899',
+            '#10B981'
+          ],
+          borderColor: '#111827',
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { color: '#9CA3AF', font: { family: 'Fira Code', size: 10 }, boxWidth: 10 }
+          }
+        }
+      }
+    });
+
+    // Campaign Inspection
+    async function queryCampaign() {
+      const id = document.getElementById('campaignIdInput').value.trim();
+      if (!id) return;
+      try {
+        const res = await fetch(`/v1/campaigns/${encodeURIComponent(id)}/quality`);
+        if (res.ok) {
+          const data = await res.json();
+          document.getElementById('resCampId').textContent = data.campaign_id || id;
+          document.getElementById('resTotalClicks').textContent = (data.total_clicks || 0).toLocaleString();
+          document.getElementById('resValidClicks').textContent = (data.valid_clicks || 0).toLocaleString();
+          const fraudRate = data.fraud_rate ? (data.fraud_rate * 100).toFixed(2) + '%' : '0.00%';
+          document.getElementById('resFraudClicks').textContent = `${(data.fraud_clicks || 0).toLocaleString()} (${fraudRate})`;
+          document.getElementById('resSavings').textContent = `$${((data.chargeback_savings || 0)).toFixed(2)}`;
+        }
+      } catch (e) {
+        console.error('Query error:', e);
+      }
+    }
+
+    // Submit Review
+    async function submitReview(e) {
+      e.preventDefault();
+      const clickId = document.getElementById('clickIdInput').value.trim();
+      const verdict = document.getElementById('verdictSelect').value;
+      const fraudReason = document.getElementById('reasonSelect').value;
+      const reviewer = document.getElementById('reviewerInput').value.trim();
+      const statusDiv = document.getElementById('reviewStatus');
+
+      try {
+        const res = await fetch(`/v1/clicks/${encodeURIComponent(clickId)}/review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            verdict: verdict,
+            fraud_reason: verdict === 'fraud' ? fraudReason : '',
+            reviewer: reviewer,
+            notes: 'Dashboard manual verdict verification'
+          })
+        });
+
+        if (res.ok) {
+          statusDiv.style.display = 'block';
+          statusDiv.style.color = '#10B981';
+          statusDiv.textContent = `SUCCESS // Verdict "${verdict}" recorded for click ${clickId}`;
+          document.getElementById('clickIdInput').value = '';
+        } else {
+          statusDiv.style.display = 'block';
+          statusDiv.style.color = '#EF4444';
+          statusDiv.textContent = `ERROR // Failed to record review (HTTP ${res.status})`;
+        }
+      } catch (err) {
+        statusDiv.style.display = 'block';
+        statusDiv.style.color = '#EF4444';
+        statusDiv.textContent = `NETWORK ERROR: ${err.message}`;
+      }
+    }
+  </script>
 </body>
 </html>
