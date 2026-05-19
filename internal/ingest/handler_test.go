@@ -155,3 +155,50 @@ func TestIngestHandler_Readyz(t *testing.T) {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
 }
+
+func TestIngestHandler_GetModel(t *testing.T) {
+	h := ingest.NewIngestHandler(nil, "test_stream", nil, nil, nil, nil)
+
+	req := httptest.NewRequest("GET", "/v1/models", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+
+	var meta domain.ModelMetadata
+	if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil {
+		t.Fatalf("failed to parse model metadata: %v", err)
+	}
+	if meta.ActiveModelVersion == "" {
+		t.Errorf("expected active model version, got empty")
+	}
+}
+
+func TestIngestHandler_ClickReview(t *testing.T) {
+	h := ingest.NewIngestHandler(nil, "test_stream", nil, nil, nil, nil)
+
+	reviewPayload := map[string]string{
+		"verdict":      "fraud",
+		"fraud_reason": "click_injection",
+		"reviewer":     "senior_analyst",
+		"notes":        "Sub-human reaction time observed",
+	}
+	body, _ := json.Marshal(reviewPayload)
+
+	req := httptest.NewRequest("POST", "/v1/clicks/clk_test_123/review", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var res map[string]interface{}
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
+	if res["status"] != "recorded" || res["click_id"] != "clk_test_123" {
+		t.Errorf("unexpected response: %+v", res)
+	}
+}
